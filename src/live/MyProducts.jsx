@@ -160,6 +160,7 @@ export function LiveAddProduct({ editId = null }) {
         setD((s) => ({ ...s, _customFeatures: x.customFeatures }))
       }
       if (x.details) setDetails((cur) => ({ ...cur, ...detailsFromData(form, x.details) }))
+      if (x.details?.noMaxEntryAge === true && x.adultMax == null) setD((s) => ({ ...s, adultMax: 99 })) // "no maximum entry age" (Q162)
       // Auto-fill variants with sum insured from product-level extraction
       const siOpts = x.sumInsured?.options ?? []
       const siMin = siOpts.length ? String(Math.min(...siOpts)) : ''
@@ -671,6 +672,10 @@ export function LiveAddProduct({ editId = null }) {
           {step === 5 && (() => {
             const filled = Object.values(features).filter(filledFeature).length
             const total = feats.length
+            // Q165: values the reading found unusual for the feature, while the advisor has not changed them
+            const readRow = Object.fromEntries((job?.rows || []).map((r) => [r.key, r]))
+            const checkOf = (key) => { const r = readRow[key]; const cur = features[key]; return r?.check && cur && !cur.notStated && String(cur.value ?? '') === String(r.value ?? '') ? r.check : null }
+            const toCheck = feats.filter((f) => checkOf(f.key)).length
             const vNames = variants.filter((v) => v.name).map((v) => v.name)
             return (
             <Panel className="flex flex-col gap-4">
@@ -679,7 +684,7 @@ export function LiveAddProduct({ editId = null }) {
                 <div className="flex items-center gap-3 rounded-[18px] bg-[linear-gradient(to_right,#f0ecfb,#e6dffb)] px-4 py-3">
                   <span className="flex size-10 items-center justify-center rounded-full bg-white text-[#5b3fb8]"><Icon name="sparkle" size={18} /></span>
                   <div className="flex flex-1 flex-col gap-0.5">
-                    <p className="text-[13px] font-bold text-ink">{filled} of {total} ticked</p>
+                    <p className="text-[13px] font-bold text-ink">{filled} of {total} ticked{toCheck ? <span className="text-[#9a5b00]"> · {toCheck} to check</span> : null}</p>
                     <p className="text-[12px] font-medium text-[#5b3fb8]">Ticked: found in the brochure. Unticked ones are optional and can be left out; you can publish without them.</p>
                   </div>
                 </div>
@@ -703,9 +708,10 @@ export function LiveAddProduct({ editId = null }) {
                     const setF = (patch) => setFeatures({ ...features, [f.key]: { ...cur, ...patch } })
                     const hasAiValue = ocrJobId && (cur.page != null || (cur.value != null && cur.value !== ''))
                     const hasSomething = filledFeature(cur)
+                    const check = checkOf(f.key)
                     return (
                       <div key={f.key} className={cx('flex items-center gap-3 rounded-[16px] border py-2.5 pr-2.5 pl-3',
-                        hasAiValue ? 'border-[#c9daf8] bg-[#f5f9ff]' : cur.notStated ? 'border-[#f1d9a8] bg-[#fff9ef]' : 'border-line bg-white')}>
+                        check ? 'border-[#f0b45a] bg-[#fff8ec]' : hasAiValue ? 'border-[#c9daf8] bg-[#f5f9ff]' : cur.notStated ? 'border-[#f1d9a8] bg-[#fff9ef]' : 'border-line bg-white')}>
                         {ocrJobId && <input type="checkbox" checked={hasSomething} onChange={(e) => { if (!e.target.checked) setF({ value: null, notStated: false, asPrinted: null, printedName: null, cover: null }); }} className="size-[18px] shrink-0 accent-[#13294b]" />}
                         <div className="flex w-[232px] shrink-0 flex-col gap-[3px]">
                           <span className={cx('text-[13px] leading-4 font-bold', hasSomething ? 'text-ink' : 'text-ink-2')}>{f.name}</span>
@@ -726,6 +732,7 @@ export function LiveAddProduct({ editId = null }) {
                           <Dropdown className="w-[168px] shrink-0" buttonClassName="h-[34px]" minWidth={180} aria-label={`How ${f.name} is offered`} value={cur.cover ?? ''} disabled={cur.notStated} onChange={(v) => setF({ cover: v || null })} options={COVER_OPTIONS} />
                           </div>
                           {/* the brochure's own words, saved with the value (Nov 2026) */}
+                          {check && <p className="flex items-center gap-1 text-[11px] font-semibold text-[#9a5b00]"><Icon name="alert" size={11} />{check}</p>}
                           {cur.asPrinted && hasSomething && <p className="line-clamp-2 text-[11px] font-medium text-muted italic" title={cur.asPrinted}>“{cur.asPrinted}”</p>}
                         </div>
                         <label className="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold text-muted"><input type="checkbox" checked={!!cur.notStated} onChange={(e) => setF({ notStated: e.target.checked, value: e.target.checked ? null : cur.value, cover: e.target.checked ? null : cur.cover })} className="accent-[#13294b]" />Not stated</label>
@@ -807,21 +814,43 @@ export function LiveAddProduct({ editId = null }) {
 export function LivePriceVersions() {
   const { id } = useParams()
   const product = useQuery(['product', id], () => api.products.get(id))
-  const list = useQuery(['product', id, 'prices'], () => api.products.prices(id))
-  const tpl = useQuery(['product', id, 'price-template'], () => api.products.priceTemplate(id))
-  const ref = useQuery(['product', id, 'price-ref'], () => api.products.referencePrices(id))
+  // Manual-entry products have no price table: nothing else to load (the calls would only answer "not allowed")
+  const rated = product.data ? product.data.publishedVersion?.data?.pricingMode === 'RATE_TABLE' : false
+  const list = useQuery(['product', id, 'prices'], () => api.products.prices(id), { enabled: rated })
+  const tpl = useQuery(['product', id, 'price-template'], () => api.products.priceTemplate(id), { enabled: rated })
+  const ref = useQuery(['product', id, 'price-ref'], () => api.products.referencePrices(id), { enabled: rated })
   const [add, setAdd] = useState(false)
   const { act, busy } = useAct()
   if (product.error) return <ErrorPanel active="products" error={product.error} back="/products" />
   if (!product.data) return <LoadingPanel active="products" />
   const p = product.data
+  const crumb = `CATALOGUE  /  PRODUCTS  /  ${(p.publishedVersion?.data?.name ?? p.code).toUpperCase()}  /  PRICES`
+  if (!rated) return (
+    <AppLayout active="products">
+      <Header back={`/products/${id}`} breadcrumb={crumb} title="Prices" subtitle="How premiums are found for this product." />
+      <Panel className="mt-6 flex max-w-[756px] flex-col gap-4">
+        <div className="flex items-start gap-4">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#eef3ff] text-blue"><Icon name="edit" size={18} /></span>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[16px] font-bold text-ink">Premiums are typed in at quotation time</p>
+            <p className="text-[13px] leading-5 font-medium text-muted">This product is priced by manual entry, so it needs no price table. When you make a quotation, you type the premium from the insurer’s quote or portal.</p>
+            <p className="text-[13px] leading-5 font-medium text-muted">Use a rate table instead if you have the insurer’s premium chart: quotations then work out the premium by age, sum insured and the other factors.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 pl-[60px]">
+          <SmallButton variant="navy" icon="quote" to="/quotations/new">New quotation</SmallButton>
+          {p.kind === 'OWN' && <SmallButton variant="outline" icon="edit" to={`/products/${id}/edit`}>Switch to a rate table</SmallButton>}
+        </div>
+      </Panel>
+    </AppLayout>
+  )
   const download = () => {
     const blob = new Blob([tpl.data.csv], { type: 'text/csv' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${p.code}-rate-table.csv`; a.click()
   }
   return (
     <AppLayout active="products">
-      <Header back={`/products/${id}`} breadcrumb={`CATALOGUE  /  PRODUCTS  /  ${(p.publishedVersion?.data?.name ?? p.code).toUpperCase()}  /  PRICES`} title="My price versions" subtitle="Your premiums for this product. A version applies from its date; older quotations keep the price they used."
+      <Header back={`/products/${id}`} breadcrumb={crumb} title="My price versions" subtitle="Your premiums for this product. A version applies from its date; older quotations keep the price they used."
         actions={<><HeadButton variant="white" icon="download" disabled={!tpl.data} onClick={download}>Rate table template</HeadButton><HeadButton icon="plus" onClick={() => setAdd(true)}>Add price version</HeadButton></>} />
       <div className="mt-6 flex items-start gap-6">
         <Panel className="flex w-[756px] flex-col gap-3">
@@ -953,7 +982,7 @@ function FetchedSheet({ job, features, brochureName, onUse, onClose }) {
         <Section title="Features" sub={`${found} of ${features.length} found`}>
           {features.map((f) => {
             const x = byKey.get(f.key)
-            return <Row key={f.key} label={f.name} value={x?.found ? `${show(x.value)}${x.cover && COVER_TAG[x.cover] ? ` · ${COVER_TAG[x.cover]}` : ''}` : 'Not in the brochure'} page={x?.found ? x.page : null} muted={!x?.found} />
+            return <Row key={f.key} label={f.name} value={x?.found ? `${show(x.value)}${x.cover && COVER_TAG[x.cover] ? ` · ${COVER_TAG[x.cover]}` : ''}${x.check ? ' · Check this value' : ''}` : 'Not in the brochure'} page={x?.found ? x.page : null} muted={!x?.found} />
           })}
         </Section>
         {extra.length > 0 && (

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import Icon from '../components/Icon'
+import { cx } from '../components/ui'
 import { Header, HeadButton, SmallButton, SegTabs, DataTable, StatusChip, RowChevron, IdCell, Panel, PanelHead, RingAvatar } from '../screens/catalogue/_parts'
 import { matchesQuery, useHeaderSearch } from '../screens/tasks/_filter'
 import { api, useQuery, useDebounced } from '../api'
@@ -20,6 +21,71 @@ import { useToast } from '../components/LiveToast'
 export { LiveProducts } from './ProductsLibrary'
 
 /* ═════════════ 10c · Product detail ═════════════ */
+// Redesign (client report, Nov 2026): features grouped as in the template, values with their units, empty rows behind
+// a toggle, the brochure's words one tap away, how each feature is offered, and the category's own details.
+const GROUP_ORDER = ['Coverage', 'Waiting periods', 'Limits and sub-limits', 'Benefits', 'Exclusions', 'Other']
+const COVER_TAG = { BUILT_IN: ['In base plan', 'bg-[#e7f4ee] text-[#127650]'], ADD_ON: ['Optional cover', 'bg-[#fff4e0] text-[#9a5b00]'], NOT_COVERED: ['Not covered', 'bg-[#fbebec] text-[#b4323c]'] }
+const NOT_STATED = 'Not stated by insurer'
+/** ₹5 L, ₹7.5 L, ₹1 Cr: sum-insured options read at a glance. */
+const lakhs = (n) => (n >= 1e7 ? `₹${+(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${+(n / 1e5).toFixed(2)} L` : fmtMoney(n))
+/** A feature value with its unit (the template's data type). */
+function featureText(x, dataType) {
+  if (x == null) return null
+  const val = typeof x === 'object' ? x.value : x
+  if (val === null || val === undefined || val === '') return x?.cover === 'NOT_COVERED' ? 'No' : null
+  if (val === NOT_STATED) return NOT_STATED
+  if (val === true) return 'Yes'
+  if (val === false) return 'No'
+  if (Array.isArray(val)) return val.join(', ')
+  const n = typeof val === 'number' ? val : null
+  if (n !== null) {
+    if (dataType === 'Days') return `${n} day${n === 1 ? '' : 's'}`
+    if (dataType === 'Months') return `${n} month${n === 1 ? '' : 's'}`
+    if (dataType === 'Years') return `${n} year${n === 1 ? '' : 's'}`
+    if (dataType === 'Percentage') return `${n}%`
+    if (dataType === 'Amount in ₹') return fmtMoney(n)
+  }
+  return String(val)
+}
+/** A category detail (productForms.ts field) as text. */
+function detailText(f, v) {
+  if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return null
+  if (f.type === 'YES_NO') return v ? 'Yes' : 'No'
+  if (Array.isArray(v)) return v.join(', ')
+  if (f.type === 'AMOUNT') return fmtMoney(v)
+  if (f.type === 'PERCENT') return `${v}%`
+  if (f.type === 'DAYS') return `${v} days`
+  if (f.type === 'YEARS') return `${v} years`
+  return String(v)
+}
+
+function FeatureRow({ name, printedName, x, dataType }) {
+  const [open, setOpen] = useState(false)
+  const text = featureText(x, dataType)
+  const o = x && typeof x === 'object' ? x : {}
+  const tag = COVER_TAG[o.cover]
+  return (
+    <div className="flex flex-col gap-1 border-t border-line pt-3 first:border-0 first:pt-0 sm:flex-row sm:items-start sm:gap-4">
+      <div className="flex shrink-0 flex-col gap-0.5 sm:w-[240px]">
+        <p className="text-[13px] font-semibold text-muted">{name}</p>
+        {printedName && printedName.toLowerCase() !== String(name).toLowerCase() && <p className="text-[11px] font-medium text-faint">In the brochure: {printedName}</p>}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className={cx('text-[14px] font-semibold', text === NOT_STATED ? 'font-medium text-muted' : 'text-ink')}>{text ?? '—'}</p>
+          {tag && <span className={cx('rounded-full px-2 py-[1px] text-[11px] font-bold', tag[1])}>{tag[0]}</span>}
+        </div>
+        {o.asPrinted && (
+          <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 self-start text-[11px] font-semibold text-[#5b3fb8]" aria-expanded={open}>
+            <Icon name="sparkle" size={11} />{open ? 'Hide brochure wording' : 'Brochure wording'}{o.page ? ` · page ${o.page}` : ''}
+          </button>
+        )}
+        {open && o.asPrinted && <p className="rounded-[10px] bg-panel px-3 py-2 text-[12px] leading-[17px] font-medium text-muted italic">“{o.asPrinted}”</p>}
+      </div>
+    </div>
+  )
+}
+
 export function LiveProductDetail() {
   const { id } = useParams()
   const { user: me } = useAuth()
@@ -27,22 +93,35 @@ export function LiveProductDetail() {
   const comm = useQuery(['product', id, 'commercials'], () => api.products.commercials(id))
   const [variant, setVariant] = useState(0)
   const [dlg, setDlg] = useState(null)
+  const [showEmpty, setShowEmpty] = useState(false)
   if (q.error) return <ErrorPanel active="products" error={q.error} back="/products" />
   if (!q.data) return <LoadingPanel active="products" />
   const p = q.data
   const d = p.publishedVersion?.data ?? {}
   const v = p.variants?.[variant]
-  const featureValue = (key) => {
-    const x = v?.features?.[key] ?? d.features?.[key]
-    if (x == null) return '—'
-    const val = typeof x === 'object' ? x.value : x
-    return Array.isArray(val) ? val.join(', ') : val === true ? 'Yes' : val === false ? 'No' : String(val)
-  }
+  const valueOf = (key) => v?.features?.[key] ?? d.features?.[key]
+  // Template features, then the product's own ones (their values are in features under their key)
+  const rows = [
+    ...(p.features || []).map((f) => ({ key: f.key, name: f.name ?? f.key, group: f.group || 'Other', dataType: f.dataType })),
+    ...(p.customFeatures || []).map((c) => ({ key: c.key, name: c.name ?? c.key, group: 'Other benefits', dataType: c.dataType ?? 'Text' })),
+  ].map((r) => ({ ...r, x: valueOf(r.key), text: featureText(valueOf(r.key), r.dataType) }))
+  const filled = rows.filter((r) => r.text)
+  const hidden = rows.length - filled.length
+  const shownRows = showEmpty ? rows : filled
+  const groups = [...GROUP_ORDER, 'Other benefits'].map((g) => ({ g, rows: shownRows.filter((r) => r.group === g) })).filter((x) => x.rows.length)
+  const det = d.details ?? {}
+  const ages = d.adultMin != null ? (det.noMaxEntryAge ? `${d.adultMin} years and above` : `${d.adultMin}–${d.adultMax} years`) : null
+  const si = Array.isArray(d.sumInsured?.options) && d.sumInsured.options.length ? d.sumInsured.options.map(lakhs).join(' · ') : d.sumInsured?.min ? `${lakhs(d.sumInsured.min)} – ${lakhs(d.sumInsured.max)}` : null
   const facts = [
-    ['UIN', d.uin], ['Launched', d.launchDate], ['Entry age', d.adultMin != null ? `${d.adultMin}–${d.adultMax} years` : null],
-    ['Sum insured', Array.isArray(d.sumInsured?.options) ? d.sumInsured.options.map((n) => fmtMoney(n)).join(' · ') : null],
-    ['Policy terms', Array.isArray(d.policyTerms) ? d.policyTerms.map((t) => `${t} yr`).join(', ') : null], ['Pricing', label(d.pricingMode)], ['Grace period', d.gracePeriodDays != null ? `${d.gracePeriodDays} days` : null],
+    ['UIN', d.uin], ['Launched', d.launchDate ? fmtDate(d.launchDate) : null], [p.form?.labels?.adultEntryAge ?? 'Entry age', ages],
+    ['Children', d.coversChildren ? `${d.childMin ?? 0}–${d.childMax ?? 25} years` : null],
+    [p.form?.labels?.sumInsured ?? 'Sum insured', si],
+    ['Policy terms', Array.isArray(d.policyTerms) && d.policyTerms.length ? d.policyTerms.map((t) => `${t} yr`).join(', ') : null],
+    ['Pricing', d.pricingMode === 'RATE_TABLE' ? 'Rate table' : 'Typed at quotation'], ['Grace period', d.gracePeriodDays != null ? `${d.gracePeriodDays} days` : null],
   ].filter(([, x]) => x)
+  const formFields = (p.form?.fields || []).map((f) => ({ ...f, text: detailText(f, det[f.key]) })).filter((f) => f.text)
+  const commission = comm.data?.commercials?.commissionPercent ?? comm.data?.commissionPercent
+  const notes = comm.data?.commercials?.notes ?? comm.data?.notes
   return (
     <AppLayout active="products">
       <Header back="/products" breadcrumb={`CATALOGUE  /  PRODUCTS  /  ${p.publishedVersion?.data?.name?.toUpperCase() ?? ''}`} title={d.name ?? p.code} titleExtra={<StatusChip tone={p.status === 'ACTIVE' ? 'green' : 'amber'}>{label(p.status)}</StatusChip>}
@@ -52,51 +131,61 @@ export function LiveProductDetail() {
           {p.kind === 'OWN' && me?.role === 'ADV' && <HeadButton variant="white" icon="edit" to={`/products/${id}/edit`}>Edit product</HeadButton>}
           <HeadButton icon="quote" to="/quotations/new">New quotation</HeadButton>
         </>} />
-      {p.variants?.length > 1 && <SegTabs className="mt-[13px]" items={p.variants.map((x, i) => ({ key: i, label: x.name }))} value={variant} onChange={setVariant} />}
-      <div className="mt-6 flex items-start gap-6">
-        <div className="flex w-[756px] flex-col gap-5">
-          <Panel className="flex flex-col gap-3">
-            <PanelHead title="Features" subtitle={v ? v.name : 'Published version'} />
-            {(p.features || []).map((f) => {
-              // The brochure's own words, when the value was read from it (Nov 2026)
-              const x = v?.features?.[f.key] ?? d.features?.[f.key]
-              const printed = x && typeof x === 'object' ? x : {}
-              return (
-                <div key={f.key} className="flex items-start gap-4 border-t border-line pt-3 first:border-0 first:pt-0">
-                  <div className="flex w-[260px] shrink-0 flex-col gap-0.5">
-                    <p className="text-[13px] font-semibold text-muted">{f.name ?? f.label ?? f.key}</p>
-                    {printed.printedName && printed.printedName.toLowerCase() !== String(f.name ?? '').toLowerCase() && <p className="text-[11px] font-medium text-muted">In the brochure: {printed.printedName}</p>}
-                  </div>
-                  <div className="flex flex-1 flex-col gap-0.5">
-                    <p className="text-[14px] font-semibold text-ink">{featureValue(f.key)}</p>
-                    {printed.asPrinted && <p className="text-[12px] font-medium text-muted italic">“{printed.asPrinted}”{printed.page ? ` · page ${printed.page}` : ''}</p>}
-                  </div>
-                </div>
-              )
-            })}
-            {(p.customFeatures || []).map((f, i) => (
-              <div key={`c${i}`} className="flex items-center gap-4 border-t border-line pt-3"><p className="w-[260px] shrink-0 text-[13px] font-semibold text-muted">{f.name ?? f.label}</p><p className="flex-1 text-[14px] font-semibold text-ink">{String(f.value ?? '—')}</p></div>
-            ))}
-            {!p.features?.length && !p.customFeatures?.length && <p className="text-[13px] font-medium text-muted">No features recorded.</p>}
-          </Panel>
+      {p.variants?.length > 1 && (
+        <div className="mt-[13px] flex flex-wrap items-center gap-3">
+          <SegTabs items={p.variants.map((x, i) => ({ key: i, label: x.name }))} value={variant} onChange={setVariant} />
+          <SmallButton variant="outline" icon="compare" to={`/products/${p.id}/variants`}>Compare variants</SmallButton>
         </div>
-        <div className="flex w-[400px] flex-col gap-5">
+      )}
+      <div className="mt-6 flex flex-col items-start gap-6 lg:flex-row">
+        <div className="flex w-full flex-col gap-5 lg:w-[756px]">
+          <Panel className="flex flex-col gap-4">
+            <PanelHead title="Features" subtitle={`${v ? `${v.name} · ` : ''}${filled.length} of ${rows.length} stated`}
+              right={hidden > 0 && <SmallButton variant="outline" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? 'Hide empty' : `Show ${hidden} not in the brochure`}</SmallButton>} />
+            {groups.map(({ g, rows: gr }) => (
+              <div key={g} className="flex flex-col gap-3">
+                <p className="text-[12px] font-bold tracking-wide text-muted uppercase">{g}</p>
+                {gr.map((r) => <FeatureRow key={r.key} name={r.name} printedName={r.x && typeof r.x === 'object' ? r.x.printedName : null} x={r.x} dataType={r.dataType} />)}
+              </div>
+            ))}
+            {!rows.length && <p className="text-[13px] font-medium text-muted">No features recorded.</p>}
+            {rows.length > 0 && !filled.length && !showEmpty && <p className="text-[13px] font-medium text-muted">No feature values yet.{p.kind === 'OWN' ? ' Edit the product to add them.' : ''}</p>}
+          </Panel>
+          {formFields.length > 0 && (
+            <Panel className="flex flex-col gap-3">
+              <PanelHead title={`${p.form?.label ?? 'Product'} details`} subtitle="Eligibility, cost sharing, discounts and policy terms" />
+              {[...new Set(formFields.map((f) => f.section))].map((sec) => (
+                <div key={sec} className="flex flex-col gap-2">
+                  <p className="text-[12px] font-bold tracking-wide text-muted uppercase">{sec}</p>
+                  {formFields.filter((f) => f.section === sec).map((f) => (
+                    <div key={f.key} className="flex flex-col gap-0.5 border-t border-line pt-2 text-[13px] first:border-0 first:pt-0 sm:flex-row sm:gap-4">
+                      <span className="shrink-0 font-semibold text-muted sm:w-[240px]">{f.label}</span>
+                      <span className="flex-1 font-semibold text-ink">{f.text}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </Panel>
+          )}
+        </div>
+        <div className="flex w-full flex-col gap-5 lg:w-[400px]">
           <Panel className="flex flex-col gap-3">
             <PanelHead title="Product facts" />
-            {facts.map(([k, x]) => <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="font-medium text-muted">{k}</span><span className="text-right font-semibold text-ink">{x}</span></div>)}
+            {facts.map(([k, x]) => <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="shrink-0 font-medium text-muted">{k}</span><span className="text-right font-semibold text-ink">{x}</span></div>)}
             {d.brochureFileId && <SmallButton variant="outline" icon="folder" className="self-start" onClick={() => window.open(api.files.url(d.brochureFileId), '_blank')}>Brochure</SmallButton>}
           </Panel>
           {comm.data !== undefined && !comm.error && (
             <Panel className="flex flex-col gap-2">
-              <PanelHead title="My commercials" subtitle="Private to you" right={<SmallButton variant="ghost" icon="edit" onClick={() => setDlg('commercials')}>Edit</SmallButton>} />
-              <p className="text-[13px] font-semibold text-ink">Commission: {comm.data?.commercials?.commissionPercent ?? comm.data?.commissionPercent ?? '—'}%</p>
-              {(comm.data?.commercials?.notes ?? comm.data?.notes) && <p className="text-[12px] font-medium text-muted">{comm.data?.commercials?.notes ?? comm.data?.notes}</p>}
+              <PanelHead title="My commercials" subtitle="Private to you" right={<SmallButton variant="ghost" icon="edit" onClick={() => setDlg('commercials')}>{commission == null ? 'Add' : 'Edit'}</SmallButton>} />
+              <p className="text-[13px] font-semibold text-ink">{commission == null ? <span className="font-medium text-muted">Commission not set yet</span> : `Commission: ${commission}%`}</p>
+              {notes && <p className="text-[12px] font-medium text-muted">{notes}</p>}
             </Panel>
           )}
           <Panel className="flex flex-col gap-2">
-            <PanelHead title="My price versions" subtitle="Premiums you quote with" />
-            <SmallButton variant="outline" icon="list" to={`/products/${p.id}/prices`}>Price versions</SmallButton>
-            {p.variants?.length > 1 && <SmallButton variant="outline" icon="compare" to={`/products/${p.id}/variants`}>Compare variants</SmallButton>}
+            <PanelHead title="Pricing" subtitle={d.pricingMode === 'RATE_TABLE' ? 'Premiums worked out from your rate table' : 'Premiums typed in at quotation time'} />
+            {d.pricingMode === 'RATE_TABLE'
+              ? <SmallButton variant="outline" icon="list" to={`/products/${p.id}/prices`}>Price versions</SmallButton>
+              : <p className="text-[12px] font-medium text-muted">No price table needed.{p.kind === 'OWN' ? <> <Link to={`/products/${p.id}/prices`} className="font-semibold text-blue">Use a rate table instead</Link></> : null}</p>}
           </Panel>
         </div>
       </div>
