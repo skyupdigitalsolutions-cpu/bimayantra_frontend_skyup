@@ -15,6 +15,13 @@ const SOURCES = [['ALL', 'All'], ['VERIFIED', 'Verified by SkyUp'], ['OWN', 'My 
 const PRODUCT_BG = ['bg-[#fde4e8]', 'bg-[#fdecd2]', 'bg-[#e9e3fc]', 'bg-[#d4f1e7]', 'bg-[#e8f0fd]']
 const MAX_PICK = 3
 
+// Q163: how each product offers the feature (from the API's `covers`, one per column)
+const COVER_TAG = { ADD_ON: ['Optional cover', 'bg-[#fff4e0] text-[#9a5b00]'], NOT_COVERED: ['Not covered', 'bg-[#fbebec] text-[#b4323c]'] }
+function CoverTag({ c }) {
+  const t = COVER_TAG[c]
+  return t ? <span className={cx('mt-1 inline-flex rounded-full px-2 py-[1px] text-[11px] font-bold', t[1])}>{t[0]}</span> : null
+}
+
 function Value({ v }) {
   if (v === null || v === undefined || v === '') return <span className="flex items-center gap-2 text-muted"><span className="w-4 text-center">–</span>Not stated</span>
   if (v === false) return <span className="flex items-center gap-2 text-muted"><span className="flex size-4 items-center justify-center rounded-full bg-[#fbebec] text-[#b4323c]"><Icon name="x" size={10} /></span>Not included</span>
@@ -145,14 +152,14 @@ function FeatureGroup({ g, cols, highlight }) {
     <>
       <tr><td colSpan={cols.length + 1} className="sticky left-0 bg-panel px-5 py-3 text-[14px] font-bold text-ink">{g.group} <span className="ml-1 text-[12px] font-medium text-muted">{g.rows.length}</span></td></tr>
       {g.rows.map((r, n) => {
-        const vals = cols.map((c) => r.values[c.i])
-        const differs = new Set(vals.map((x) => JSON.stringify(x ?? null))).size > 1
+        const vals = cols.map((c) => [r.values[c.i], r.covers?.[c.i] ?? null])
+        const differs = new Set(vals.map((x) => JSON.stringify(x))).size > 1
         return (
           <tr key={r.key} className={n % 2 ? 'bg-[#fafbfd]' : 'bg-white'}>
             <td className={cx('sticky left-0 z-[1] border-r border-line px-5 py-3 font-semibold text-ink', n % 2 ? 'bg-[#fafbfd]' : 'bg-white')}>
               <span className={cx('flex items-center gap-2', highlight && differs && 'border-l-[3px] border-blue pl-2')}>{r.name}</span>
             </td>
-            {cols.map((c) => <td key={c.i} className="px-4 py-3 font-medium"><Value v={r.values[c.i]} /></td>)}
+            {cols.map((c) => <td key={c.i} className="px-4 py-3 font-medium"><Value v={r.values[c.i]} />{r.covers?.[c.i] !== 'NOT_COVERED' || r.values[c.i] !== false ? <CoverTag c={r.covers?.[c.i]} /> : null}</td>)}
           </tr>
         )
       })}

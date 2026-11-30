@@ -39,6 +39,13 @@ function toFeatureValue(f, dataType) {
   const n = Number(f.value.replace(/[₹,%\s]/g, ''))
   return Number.isFinite(n) && f.value.trim() !== '' ? { ...f, value: n } : f
 }
+// Q163: how the brochure offers a feature: in the base plan, as an optional cover for extra premium, or not at all.
+export const COVER_OPTIONS = [['', 'Cover: not said'], ['BUILT_IN', 'In base plan'], ['ADD_ON', 'Optional (extra cost)'], ['NOT_COVERED', 'Not covered']]
+export const COVER_TAG = { BUILT_IN: 'In base plan', ADD_ON: 'Optional cover', NOT_COVERED: 'Not covered' }
+/** A template feature counts as filled with a value, "Not stated", or only how it is offered (e.g. Not covered). */
+const filledFeature = (f) => !!f && (f.notStated || (f.value !== '' && f.value != null) || !!f.cover)
+/** Text inputs show a saved Yes/No (from before a feature became Text) as words. */
+const textValue = (v) => (v === true ? 'Yes' : v === false ? 'No' : v ?? '')
 const nums = (v) => String(v ?? '').split(',').map((x) => Number(x.trim().replace(/[₹,\s]/g, ''))).filter((n) => n > 0)
 
 /* ═════════════ Edit my product (client change, Nov 2026): the same steps, opened on the product's values ═════════════ */
@@ -268,7 +275,7 @@ export function LiveAddProduct({ editId = null }) {
       // Template features: only what has a value or "Not stated" (the rest are optional and left out). Add-on
       // features from the brochure: only the ones still ticked, saved with their names as printed (Nov 2026).
       features: Object.fromEntries(Object.entries(features)
-        .filter(([k, f]) => f && (customKeys.has(k) ? keptAddOn(f) : (f.notStated || (f.value !== '' && f.value != null))))
+        .filter(([k, f]) => f && (customKeys.has(k) ? keptAddOn(f) : filledFeature(f)))
         .map(([k, f]) => [k, toFeatureValue(f, feats.find((x) => x.key === k)?.dataType)])),
       ...(addOnsKept.length ? { customFeatures: addOnsKept.map((c) => ({ key: c.key, name: c.name, origin: c.origin ?? 'AI_SUGGESTED', ...(c.dataType ? { dataType: c.dataType } : {}) })) } : {}),
     },
@@ -288,7 +295,7 @@ export function LiveAddProduct({ editId = null }) {
     act(() => api.myProducts.createType({ name }), { invalidates: ['my-products'], onDone: (r) => { pickType(r.data.id); setNewCat('') } })
   }
   const namedVariants = variants.map((v) => v.name.trim()).filter(Boolean)
-  const filledFeatures = Object.values(features).filter((f) => f && (f.notStated || (f.value !== '' && f.value != null))).length
+  const filledFeatures = Object.values(features).filter(filledFeature).length
   // While the brochure is read (Figma AP2c) the card shows what was found, marked with a sparkle.
   const readDone = !!job && ['REVIEW_REQUIRED', 'REVIEWED'].includes(job.status) && !ocrJobId
   const jobName = readDone ? (job.details ?? []).find((x) => x.key === 'name')?.value : null
@@ -662,7 +669,7 @@ export function LiveAddProduct({ editId = null }) {
             )
           })()}
           {step === 5 && (() => {
-            const filled = Object.values(features).filter((f) => f && (f.notStated || (f.value !== '' && f.value != null))).length
+            const filled = Object.values(features).filter(filledFeature).length
             const total = feats.length
             const vNames = variants.filter((v) => v.name).map((v) => v.name)
             return (
@@ -695,11 +702,11 @@ export function LiveAddProduct({ editId = null }) {
                     const cur = features[f.key] ?? {}
                     const setF = (patch) => setFeatures({ ...features, [f.key]: { ...cur, ...patch } })
                     const hasAiValue = ocrJobId && (cur.page != null || (cur.value != null && cur.value !== ''))
-                    const hasSomething = cur.notStated || (cur.value !== '' && cur.value != null)
+                    const hasSomething = filledFeature(cur)
                     return (
                       <div key={f.key} className={cx('flex items-center gap-3 rounded-[16px] border py-2.5 pr-2.5 pl-3',
                         hasAiValue ? 'border-[#c9daf8] bg-[#f5f9ff]' : cur.notStated ? 'border-[#f1d9a8] bg-[#fff9ef]' : 'border-line bg-white')}>
-                        {ocrJobId && <input type="checkbox" checked={hasSomething} onChange={(e) => { if (!e.target.checked) setF({ value: null, notStated: false, asPrinted: null, printedName: null }); }} className="size-[18px] shrink-0 accent-[#13294b]" />}
+                        {ocrJobId && <input type="checkbox" checked={hasSomething} onChange={(e) => { if (!e.target.checked) setF({ value: null, notStated: false, asPrinted: null, printedName: null, cover: null }); }} className="size-[18px] shrink-0 accent-[#13294b]" />}
                         <div className="flex w-[232px] shrink-0 flex-col gap-[3px]">
                           <span className={cx('text-[13px] leading-4 font-bold', hasSomething ? 'text-ink' : 'text-ink-2')}>{f.name}</span>
                           {hasAiValue && (
@@ -714,12 +721,14 @@ export function LiveAddProduct({ editId = null }) {
                           <div className="flex items-center gap-2">
                           {f.dataType === 'Yes/No'
                             ? <Dropdown className="flex-1" buttonClassName="h-[34px]" value={cur.value === true ? 'yes' : cur.value === false ? 'no' : ''} disabled={cur.notStated} onChange={(v) => setF({ value: v === '' ? null : v === 'yes' })} options={[['', '\u2014'], ['yes', 'Yes'], ['no', 'No']]} />
-                            : <input value={cur.value ?? ''} disabled={cur.notStated} inputMode={NUMERIC_TYPES.has(f.dataType) ? 'decimal' : undefined} onChange={(e) => setF({ value: e.target.value })} className={cx(inputCls, 'h-[34px] flex-1 rounded-[10px] border border-line bg-white px-2.5 text-[13px] font-semibold')} placeholder={f.help ?? UNIT_HINT[f.dataType] ?? ''} />}
+                            : <input value={textValue(cur.value)} disabled={cur.notStated} inputMode={NUMERIC_TYPES.has(f.dataType) ? 'decimal' : undefined} onChange={(e) => setF({ value: e.target.value })} className={cx(inputCls, 'h-[34px] min-w-0 flex-1 rounded-[10px] border border-line bg-white px-2.5 text-[13px] font-semibold')} placeholder={f.help ?? UNIT_HINT[f.dataType] ?? ''} />}
+                          {/* Q163: in the base plan, optional for extra premium, or not covered */}
+                          <Dropdown className="w-[168px] shrink-0" buttonClassName="h-[34px]" minWidth={180} aria-label={`How ${f.name} is offered`} value={cur.cover ?? ''} disabled={cur.notStated} onChange={(v) => setF({ cover: v || null })} options={COVER_OPTIONS} />
                           </div>
                           {/* the brochure's own words, saved with the value (Nov 2026) */}
                           {cur.asPrinted && hasSomething && <p className="line-clamp-2 text-[11px] font-medium text-muted italic" title={cur.asPrinted}>“{cur.asPrinted}”</p>}
                         </div>
-                        <label className="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold text-muted"><input type="checkbox" checked={!!cur.notStated} onChange={(e) => setF({ notStated: e.target.checked, value: e.target.checked ? null : cur.value })} className="accent-[#13294b]" />Not stated</label>
+                        <label className="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold text-muted"><input type="checkbox" checked={!!cur.notStated} onChange={(e) => setF({ notStated: e.target.checked, value: e.target.checked ? null : cur.value, cover: e.target.checked ? null : cur.cover })} className="accent-[#13294b]" />Not stated</label>
                       </div>
                     )
                   })}
@@ -774,7 +783,7 @@ export function LiveAddProduct({ editId = null }) {
           {step === 6 && (
             <Panel className="flex flex-col gap-3">
               <PanelHead title="7 · Review and publish" />
-              {[['Category', typeName], ['Company', insName], ['Code', code], ['Name', d.name], ['UIN', d.uin], ...(ages !== 'NONE' ? [[L.adultEntryAge, `${d.adultMin}–${d.adultMax}`]] : []), ...(form?.fields?.length ? [[`${form.label} details`, `${Object.keys(detailsBody(form, details)).length} of ${form.fields.length} filled`]] : []), ['Brochure', d.brochureFileId ? 'Attached' : 'None'], [L.sumInsured, nums(d.siOptions).map((n) => fmtMoney(n)).join(', ') || (d.siMin ? `${fmtMoney(d.siMin)}–${fmtMoney(d.siMax)}` : '—')], ['Policy terms', d.policyTerms], ['Pricing', d.pricingMode === 'RATE_TABLE' ? 'Rate table' : 'Typed at quotation'], ['Variants', variants.map((v) => v.name).filter(Boolean).join(', ')], ['Features filled', `${Object.values(features).filter((f) => f && (f.notStated || (f.value !== '' && f.value != null))).length} of ${feats.length}`], ['From brochure', ocrJobId ? 'Yes' : 'No']].map(([k, v]) => (
+              {[['Category', typeName], ['Company', insName], ['Code', code], ['Name', d.name], ['UIN', d.uin], ...(ages !== 'NONE' ? [[L.adultEntryAge, `${d.adultMin}–${d.adultMax}`]] : []), ...(form?.fields?.length ? [[`${form.label} details`, `${Object.keys(detailsBody(form, details)).length} of ${form.fields.length} filled`]] : []), ['Brochure', d.brochureFileId ? 'Attached' : 'None'], [L.sumInsured, nums(d.siOptions).map((n) => fmtMoney(n)).join(', ') || (d.siMin ? `${fmtMoney(d.siMin)}–${fmtMoney(d.siMax)}` : '—')], ['Policy terms', d.policyTerms], ['Pricing', d.pricingMode === 'RATE_TABLE' ? 'Rate table' : 'Typed at quotation'], ['Variants', variants.map((v) => v.name).filter(Boolean).join(', ')], ['Features filled', `${Object.values(features).filter(filledFeature).length} of ${feats.length}`], ['From brochure', ocrJobId ? 'Yes' : 'No']].map(([k, v]) => (
                 <div key={k} className="flex justify-between text-[13px]"><span className="font-medium text-muted">{k}</span><span className="font-semibold text-ink">{v || '—'}</span></div>
               ))}
               <ErrorNote error={error} />
@@ -876,7 +885,9 @@ export function LiveCompareVariants() {
     if (x == null) return '—'
     if (x.notStated) return 'Not stated'
     const val = typeof x === 'object' ? x.value : x
-    return val === true ? 'Yes' : val === false ? 'No' : val == null ? '—' : String(val)
+    const text = val === true ? 'Yes' : val === false ? 'No' : val == null ? (x?.cover === 'NOT_COVERED' ? 'No' : '—') : String(val)
+    // Q163: say when a feature is an optional cover or not covered
+    return x?.cover === 'ADD_ON' ? `${text === '—' ? 'Available' : text} (optional cover)` : x?.cover === 'NOT_COVERED' && text !== 'No' ? `${text} (not covered)` : text
   }
   const differs = (key) => new Set(vs.map((v) => show(v, key))).size > 1
   return (
@@ -942,7 +953,7 @@ function FetchedSheet({ job, features, brochureName, onUse, onClose }) {
         <Section title="Features" sub={`${found} of ${features.length} found`}>
           {features.map((f) => {
             const x = byKey.get(f.key)
-            return <Row key={f.key} label={f.name} value={x?.found ? show(x.value) : 'Not in the brochure'} page={x?.found ? x.page : null} muted={!x?.found} />
+            return <Row key={f.key} label={f.name} value={x?.found ? `${show(x.value)}${x.cover && COVER_TAG[x.cover] ? ` · ${COVER_TAG[x.cover]}` : ''}` : 'Not in the brochure'} page={x?.found ? x.page : null} muted={!x?.found} />
           })}
         </Section>
         {extra.length > 0 && (
