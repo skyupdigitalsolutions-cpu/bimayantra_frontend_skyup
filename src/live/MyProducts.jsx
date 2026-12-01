@@ -176,7 +176,9 @@ export function LiveAddProduct({ editId = null }) {
       // Product code and launch date come from the brochure too (client request, Nov 2026): the code from the UIN
       // (unique, letters and digits), else the product name's initials; the launch date when the brochure prints one,
       // else today (marked under the field).
-      const uin = String(x.uin ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+      // Q169: only a current-style UIN (letters and digits) makes a good code; an older IRDA one (IRDA/NL-HLT/…) does not
+      const uinRaw = String(x.uin ?? '').toUpperCase().replace(/\s+/g, '')
+      const uin = /^[A-Z0-9]+$/.test(uinRaw) ? uinRaw : ''
       const initials = String(x.name ?? '').split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).map((w) => w[0].toUpperCase()).join('').slice(0, 6)
       setCode((c) => c.trim() || (uin.length >= 2 ? uin.slice(0, 20) : initials.length >= 2 ? `${initials}-01` : c))
       setLaunchFromBrochure(!!x.launchDate)
@@ -296,7 +298,9 @@ export function LiveAddProduct({ editId = null }) {
     act(() => api.myProducts.createType({ name }), { invalidates: ['my-products'], onDone: (r) => { pickType(r.data.id); setNewCat('') } })
   }
   const namedVariants = variants.map((v) => v.name.trim()).filter(Boolean)
-  const filledFeatures = Object.values(features).filter(filledFeature).length
+  // Q168: sums insured in the product's currency (travel is often USD)
+  const siMoney = (n) => (details?.currency && details.currency !== 'INR' ? `${details.currency} ${Number(n).toLocaleString('en-US')}` : fmtMoney(n))
+  const filledFeatures = feats.filter((f) => filledFeature(features[f.key])).length // template features only (not "27 of 11")
   // While the brochure is read (Figma AP2c) the card shows what was found, marked with a sparkle.
   const readDone = !!job && ['REVIEW_REQUIRED', 'REVIEWED'].includes(job.status) && !ocrJobId
   const jobName = readDone ? (job.details ?? []).find((x) => x.key === 'name')?.value : null
@@ -672,7 +676,7 @@ export function LiveAddProduct({ editId = null }) {
             )
           })()}
           {step === 5 && (() => {
-            const filled = Object.values(features).filter(filledFeature).length
+            const filled = feats.filter((f) => filledFeature(features[f.key])).length
             const total = feats.length
             // Q165: values the reading found unusual for the feature, while the advisor has not changed them
             const readRow = Object.fromEntries((job?.rows || []).map((r) => [r.key, r]))
@@ -792,7 +796,7 @@ export function LiveAddProduct({ editId = null }) {
           {step === 6 && (
             <Panel className="flex flex-col gap-3">
               <PanelHead title="7 · Review and publish" />
-              {[['Category', typeName], ['Company', insName], ['Code', code], ['Name', d.name], ['UIN', d.uin], ...(ages !== 'NONE' ? [[L.adultEntryAge, `${d.adultMin}–${d.adultMax}`]] : []), ...(form?.fields?.length ? [[`${form.label} details`, `${Object.keys(detailsBody(form, details)).length} of ${form.fields.length} filled`]] : []), ['Brochure', d.brochureFileId ? 'Attached' : 'None'], [L.sumInsured, nums(d.siOptions).map((n) => fmtMoney(n)).join(', ') || (d.siMin ? `${fmtMoney(d.siMin)}–${fmtMoney(d.siMax)}` : '—')], ['Policy terms', d.policyTerms], ['Pricing', d.pricingMode === 'RATE_TABLE' ? 'Rate table' : 'Typed at quotation'], ['Variants', variants.map((v) => v.name).filter(Boolean).join(', ')], ['Features filled', `${Object.values(features).filter(filledFeature).length} of ${feats.length}`], ['From brochure', ocrJobId ? 'Yes' : 'No']].map(([k, v]) => (
+              {[['Category', typeName], ['Company', insName], ['Code', code], ['Name', d.name], ['UIN', d.uin], ...(ages !== 'NONE' ? [[L.adultEntryAge, `${d.adultMin}–${d.adultMax}`]] : []), ...(form?.fields?.length ? [[`${form.label} details`, `${Object.keys(detailsBody(form, details)).length} of ${form.fields.length} filled`]] : []), ['Brochure', d.brochureFileId ? 'Attached' : 'None'], [L.sumInsured, nums(d.siOptions).map(siMoney).join(', ') || (d.siMin ? `${siMoney(d.siMin)}–${siMoney(d.siMax)}` : '—')], ['Policy terms', d.policyTerms], ['Pricing', d.pricingMode === 'RATE_TABLE' ? 'Rate table' : 'Typed at quotation'], ['Variants', variants.map((v) => v.name).filter(Boolean).join(', ')], ['Features filled', `${filledFeatures} of ${feats.length}`], ['From brochure', ocrJobId ? 'Yes' : 'No']].map(([k, v]) => (
                 <div key={k} className="flex justify-between text-[13px]"><span className="font-medium text-muted">{k}</span><span className="font-semibold text-ink">{v || '—'}</span></div>
               ))}
               <ErrorNote error={error} />
