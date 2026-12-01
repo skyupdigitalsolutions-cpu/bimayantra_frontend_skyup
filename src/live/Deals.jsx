@@ -111,7 +111,10 @@ export function LiveProductDetail() {
   const groups = [...GROUP_ORDER, 'Other benefits'].map((g) => ({ g, rows: shownRows.filter((r) => r.group === g) })).filter((x) => x.rows.length)
   const det = d.details ?? {}
   const ages = d.adultMin != null ? (det.noMaxEntryAge ? `${d.adultMin} years and above` : `${d.adultMin}–${d.adultMax} years`) : null
-  const si = Array.isArray(d.sumInsured?.options) && d.sumInsured.options.length ? d.sumInsured.options.map(lakhs).join(' · ') : d.sumInsured?.min ? `${lakhs(d.sumInsured.min)} – ${lakhs(d.sumInsured.max)}` : null
+  // Q168: travel sums are often in USD or EUR (the category's currency detail); ₹ ones read in lakhs
+  const cur = det.currency && det.currency !== 'INR' ? det.currency : null
+  const money = (n) => (cur ? `${cur} ${Number(n).toLocaleString('en-US')}` : lakhs(n))
+  const si = Array.isArray(d.sumInsured?.options) && d.sumInsured.options.length ? d.sumInsured.options.map(money).join(' · ') : d.sumInsured?.min ? `${money(d.sumInsured.min)} – ${money(d.sumInsured.max)}` : null
   const facts = [
     ['UIN', d.uin], ['Launched', d.launchDate ? fmtDate(d.launchDate) : null], [p.form?.labels?.adultEntryAge ?? 'Entry age', ages],
     ['Children', d.coversChildren ? `${d.childMin ?? 0}–${d.childMax ?? 25} years` : null],
