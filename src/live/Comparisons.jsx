@@ -432,7 +432,7 @@ function Generated({ c }) {
           {c.pdfFileId && <HeadButton variant="white" icon="folder" onClick={() => window.open(api.files.url(c.pdfFileId), '_blank')}>PDF</HeadButton>}
           {['READY', 'SHARED'].includes(c.status) && <HeadButton variant="white" icon="send" onClick={() => setDlg('share')}>Share</HeadButton>}
           {['READY', 'SHARED', 'PRODUCT_CHOSEN'].includes(c.status) && <HeadButton icon="check" onClick={() => setDlg('choose')}>Customer chose</HeadButton>}
-          {c.status === 'PRODUCT_CHOSEN' && <HeadButton icon="quote" disabled={busy} onClick={() => act(() => api.comparisons.createQuotation(c.id, {}), { invalidates: ['quotations', 'comparison'], onDone: (r) => r?.data?.id && navigate(`/quotations/${r.data.id}`) })}>Create quotation</HeadButton>}
+          {c.status === 'PRODUCT_CHOSEN' && <HeadButton icon="quote" disabled={busy} onClick={() => act(() => api.comparisons.createQuotation(c.id, {}), { invalidates: ['quotations', 'comparison'], onDone: (r) => r?.data?.id && navigate(`/quotations/${r.data.id}/edit`) })}>Create quotation</HeadButton>}
         </>} />
       {c.status === 'EXPIRED' && <div className="mt-4"><ErrorNote error={{ message: 'This comparison has expired. Start a new one to re-price.' }} /></div>}
       <Panel className="mt-6 flex flex-col gap-3 overflow-x-auto">
