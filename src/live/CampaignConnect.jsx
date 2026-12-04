@@ -235,7 +235,7 @@ export function ConnectDialog({ channel, platforms, onClose }) {
                 <Row label="Page ID" req error={fe('pageId')}><Input value={f.pageId} onChange={set('pageId')} placeholder="e.g. 104523987654321" inputMode="numeric" error={fe('pageId')} /></Row>
                 <Row label="Verify token" opt hint="Blank = we make one."><Input value={f.verifyToken} onChange={set('verifyToken')} placeholder="any text" /></Row>
               </div>
-              <Row label="Page access token" req error={fe('pageToken')} hint="Needs leads_retrieval and pages_manage_metadata."><Secret value={f.pageToken} onChange={set('pageToken')} placeholder="EAAG…" error={fe('pageToken')} /></Row>
+              <Row label="Page access token" req error={fe('pageToken')} hint="A Page token, or a System User token with access to the Page (we fetch the Page token from it). Needs leads_retrieval and pages_manage_metadata."><Secret value={f.pageToken} onChange={set('pageToken')} placeholder="EAAG…" error={fe('pageToken')} /></Row>
               <Row label="App secret" req error={fe('appSecret')} hint="Meta app → Settings → Basic. Used to check every lead is really from Meta."><Secret value={f.appSecret} onChange={set('appSecret')} placeholder="32 characters" error={fe('appSecret')} /></Row>
               <Row label="Lead form IDs" opt error={fe('formIds')} hint="Only these forms are imported. Blank = every form on the Page."><Input value={f.formIds} onChange={set('formIds')} placeholder="e.g. 1234567890, 9876543210" error={fe('formIds')} /></Row>
             </>

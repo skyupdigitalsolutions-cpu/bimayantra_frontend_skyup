@@ -30,7 +30,7 @@ const GUIDE = {
     needs: [
       'A Facebook account that is an admin or advertiser on your business Page',
       'At least one lead form on that Page (Meta Ads Manager → Instant forms)',
-      'Only for “Use my own Meta app”: the Page ID, a Page access token with leads_retrieval and pages_manage_metadata, and your app’s App secret',
+      'Only for “Use my own Meta app”: the Page ID, a Page access token (or a System User token with access to the Page) with leads_retrieval and pages_manage_metadata, and your app’s App secret',
     ],
     ways: [
       {
