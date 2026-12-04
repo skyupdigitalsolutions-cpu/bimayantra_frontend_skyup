@@ -283,8 +283,11 @@ export function ConnectionSettingsDialog({ c, onClose }) {
   const look = LOOK[c.channel] ?? LOOK.WEBSITE
   const pipes = useQuery('pipelines', () => api.pipelines.list())
   const manual = c.mode === 'MANUAL'
+  const isMeta = c.channel === 'META'
+  // own-app connections: the token (and secret) can be replaced here; it is required when the platform stopped the old one
+  const needToken = manual && c.status === 'RECONNECT_NEEDED'
   const [f, setF] = useState({ name: c.name ?? '', pipelineId: c.pipelineId ?? '', defaultStatus: c.defaultStatus ?? 'NEW', adSetName: c.adSetName ?? '', parentCampaign: c.parentCampaign ?? '',
-    category: c.category ?? '', contactPageUrl: c.contactPageUrl ?? '', campaignIds: (c.campaignFilter ?? []).join(', '), formIds: (c.formFilter ?? []).join(', ') })
+    category: c.category ?? '', contactPageUrl: c.contactPageUrl ?? '', campaignIds: (c.campaignFilter ?? []).join(', '), formIds: (c.formFilter ?? []).join(', '), token: '', secret: '' })
   const { act, busy, error, fieldErrors } = useAct()
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }))
   const fe = (k) => Object.entries(fieldErrors).find(([x]) => x === k || x.startsWith(`${k}.`))?.[1]
@@ -293,19 +296,39 @@ export function ConnectionSettingsDialog({ c, onClose }) {
       name: f.name.trim().length < 2 && 'Use at least 2 characters.',
       contactPageUrl: c.channel === 'WEBSITE' && f.contactPageUrl.trim() && !URL_RE.test(f.contactPageUrl.trim()) && 'Enter a full web address starting with https://.',
       campaignIds: c.channel === 'GOOGLE' && badIds(f.campaignIds), formIds: (c.channel === 'GOOGLE' || manual) && badIds(f.formIds),
+      [isMeta ? 'pageToken' : 'accessToken']: manual && ((needToken && !f.token.trim() && `Paste a new ${isMeta ? 'Page access token' : 'access token'}.`) || (f.token.trim() && f.token.trim().length < 20 && 'Paste the full token.')),
+      [isMeta ? 'appSecret' : 'clientSecret']: manual && f.secret.trim() && f.secret.trim().length < (isMeta ? 16 : 8) && `Paste the full ${isMeta ? 'App secret' : 'client secret'}.`,
     })
     const body = { name: f.name.trim(), pipelineId: f.pipelineId || null, defaultStatus: f.defaultStatus, adSetName: f.adSetName.trim(), parentCampaign: f.parentCampaign.trim(), category: f.category.trim(),
       ...(c.channel === 'WEBSITE' ? { contactPageUrl: f.contactPageUrl.trim() } : {}), ...(c.channel === 'GOOGLE' ? { campaignIds: ids(f.campaignIds) } : {}) }
     if (c.channel === 'GOOGLE') body.formIds = ids(f.formIds)
-    // own-app Meta / LinkedIn keep their form filter on the manual endpoint
-    return Promise.all([api.campaigns.saveSettings(c.id, body), manual ? api.campaigns.updateManual(c.id, { formIds: ids(f.formIds) }) : null]).then(([r]) => r)
+    // own-app Meta / LinkedIn keep their form filter and token on the manual endpoint: the token first, so a token the
+    // platform refuses stops the save with its reason
+    if (!manual) return api.campaigns.saveSettings(c.id, body)
+    const own = { formIds: ids(f.formIds), ...(f.token.trim() ? { [isMeta ? 'pageToken' : 'accessToken']: f.token.trim() } : {}), ...(f.secret.trim() ? { [isMeta ? 'appSecret' : 'clientSecret']: f.secret.trim() } : {}) }
+    return api.campaigns.updateManual(c.id, own).then(() => api.campaigns.saveSettings(c.id, body))
   }, { invalidates: ['campaigns'], quiet: true, onDone: onClose })
   return (
-    <Shell look={look} title={`${c.name} · settings`} sub="Applies to leads that arrive from now on" onClose={onClose}
+    <Shell look={look} title={`${c.name} · ${needToken ? 'update token' : 'settings'}`} sub={needToken ? 'Paste a new token to start receiving leads again' : 'Applies to leads that arrive from now on'} onClose={onClose}
       footer={<>
         <button type="button" onClick={onClose} className="h-[48px] rounded-[24px] border border-line px-6 text-[14px] font-semibold text-ink hover:bg-tile">Cancel</button>
-        <button type="button" disabled={busy} onClick={save} className={cx('h-[48px] flex-1 rounded-[24px] text-[14px] font-semibold text-white disabled:opacity-50', look.btn)}>{busy ? 'Saving…' : 'Save settings'}</button>
+        <button type="button" disabled={busy} onClick={save} className={cx('h-[48px] flex-1 rounded-[24px] text-[14px] font-semibold text-white disabled:opacity-50', look.btn)}>{busy ? 'Saving…' : needToken ? 'Update token' : 'Save settings'}</button>
       </>}>
+      {manual && (
+        <div className={cx('flex flex-col gap-3 rounded-[18px] p-4', needToken ? 'bg-[#fff4e0]' : 'bg-panel')}>
+          {c.status !== 'CONNECTED' && c.lastError && (
+            <div className="flex items-start gap-2 text-[#8a5a12]"><Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+              <p className="text-[12px] font-semibold leading-5">{isMeta ? 'Meta' : 'LinkedIn'} stopped the old token: {c.lastError}</p></div>
+          )}
+          <Row label={isMeta ? 'Page access token' : 'Access token'} req={needToken} opt={!needToken} error={fe(isMeta ? 'pageToken' : 'accessToken')}
+            hint={isMeta ? 'A System User token set to never expire is best (we fetch the Page token from it). Blank = keep the current one.' : 'Blank = keep the current one.'}>
+            <Secret value={f.token} onChange={set('token')} placeholder={isMeta ? 'EAAG…' : 'AQX…'} error={fe(isMeta ? 'pageToken' : 'accessToken')} />
+          </Row>
+          <Row label={isMeta ? 'App secret' : 'Client secret'} opt error={fe(isMeta ? 'appSecret' : 'clientSecret')} hint="Only if you changed it in your app. Blank = keep the current one.">
+            <Secret value={f.secret} onChange={set('secret')} error={fe(isMeta ? 'appSecret' : 'clientSecret')} />
+          </Row>
+        </div>
+      )}
       <Row label="Name" req error={fe('name')}><Input value={f.name} onChange={set('name')} maxLength={100} error={fe('name')} /></Row>
       <div className="flex gap-3">
         <Row label="Default status"><Select value={f.defaultStatus} onChange={set('defaultStatus')} options={STARTS} /></Row>

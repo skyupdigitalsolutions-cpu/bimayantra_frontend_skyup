@@ -85,6 +85,9 @@ export function LiveCampaigns() {
                     {c.lastLeadAt ? `Last lead ${fmtDate(c.lastLeadAt, { year: false })}` : 'No leads yet'} · Starts as {START_LABEL[c.defaultStatus] ?? 'New'}{c.category ? ` · ${c.category}` : ''}
                     {c.campaignFilter?.length ? ` · ${c.campaignFilter.length} campaign filter` : ''}{c.formFilter?.length ? ` · ${c.formFilter.length} form filter` : ''}
                   </p>
+                  {/* why it stopped, in the platform's words; and, for own-app tokens, when the token stops working */}
+                  {c.status === 'RECONNECT_NEEDED' && c.lastError && <p className="text-[11px] font-semibold leading-4 text-[#8a5a12]" title={c.lastError}>{c.channel === 'META' ? 'Meta' : c.channel === 'LINKEDIN' ? 'LinkedIn' : 'Google'}: {c.lastError}</p>}
+                  {c.status === 'CONNECTED' && c.mode === 'MANUAL' && c.tokenExpiresAt && <p className="text-[11px] font-medium text-muted">Token works till {fmtDate(c.tokenExpiresAt)}</p>}
                   <div className="flex flex-wrap gap-1.5">
                     {c.status === 'CONNECTED' && c.channel !== 'WEBSITE' && <SmallButton variant="outline" icon="refresh" disabled={busy} onClick={() => act(() => api.campaigns.syncNow(c.id), { invalidates: ['campaigns'] })}>Sync</SmallButton>}
                     {c.status === 'RECONNECT_NEEDED' && (c.mode === 'MANUAL'
@@ -244,4 +247,3 @@ function DisconnectDialog({ campaign, onClose }) {
       confirm="Turn off" tone="danger" busy={busy} error={error} onConfirm={save} onClose={onClose} />
   )
 }
-
