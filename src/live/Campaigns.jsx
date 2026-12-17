@@ -191,10 +191,16 @@ export function LiveCampaignDetail() {
             {leads.loading && !leads.data && <p className="text-[13px] font-medium text-muted">Loading leads…</p>}
             {leads.data && !leads.data.length && <p className="text-[13px] font-medium text-muted">No leads from this {c.kind === 'FORM' ? 'form' : 'campaign'} yet.</p>}
             {(leads.data || []).map((l) => (
-              <Link key={l.submissionId} to={`/leads/${l.leadId}`} className="flex items-center gap-3 rounded-[12px] px-2 py-2 text-[13px] hover:bg-panel-2">
+              // One row per person: a lead, or an existing customer whose mobile the form matched
+              <Link key={l.submissionId} to={l.kind === 'CUSTOMER' ? `/customers/${l.customerId}` : `/leads/${l.leadId}`} className="flex items-center gap-3 rounded-[12px] px-2 py-2 text-[13px] hover:bg-panel-2">
                 <span className="flex-1 font-semibold text-ink">{l.name} <span className="font-medium text-muted">· {l.number} · {fmtMobile(l.mobile)}</span></span>
-                {l.linkedToExisting && <StatusChip tone="neutral">Existing lead</StatusChip>}
-                <StatusChip tone={LS[l.leadStatus] ?? 'neutral'}>{label(l.leadStatus)}</StatusChip>
+                {l.submissions > 1 && <span className="text-[12px] font-medium text-muted">Sent {l.submissions} times</span>}
+                {l.kind === 'CUSTOMER'
+                  ? <StatusChip tone="neutral">Existing customer</StatusChip>
+                  : <>
+                      {l.linkedToExisting && <StatusChip tone="neutral">Existing lead</StatusChip>}
+                      <StatusChip tone={LS[l.leadStatus] ?? 'neutral'}>{label(l.leadStatus)}</StatusChip>
+                    </>}
                 <button type="button" onClick={(e) => { e.preventDefault(); setAnswers(l) }} className="rounded-[12px] px-2 py-1 text-[12px] font-semibold text-blue hover:bg-blue-50">Answers</button>
                 <span className="w-[90px] text-right font-medium text-muted">{fmtDate(l.at, { year: false })}</span>
               </Link>
@@ -210,7 +216,7 @@ export function LiveCampaignDetail() {
           <ErrorNote error={leads.error} />
         </div>
       </div>
-      {answers && <LeadAnswersDialog leadId={answers.leadId} name={answers.name} onClose={() => setAnswers(null)} />}
+      {answers && <LeadAnswersDialog leadId={answers.leadId} customerId={answers.customerId} name={answers.name} onClose={() => setAnswers(null)} />}
     </AppLayout>
   )
 }

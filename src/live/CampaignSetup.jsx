@@ -133,8 +133,9 @@ function EmbedDialog({ c, onClose }) {
 }
 
 /** CC1–CC3 / CL1: the answers a lead gave on the ad or website form. */
-export function LeadAnswersDialog({ leadId, name, onClose }) {
-  const q = useQuery(['campaigns:answers', leadId], () => api.campaigns.leadAnswers(leadId))
+export function LeadAnswersDialog({ leadId, customerId, name, onClose }) {
+  // A row from a campaign can be a lead, or an existing customer the submission was linked to
+  const q = useQuery(['campaigns:answers', leadId ?? customerId], () => (leadId ? api.campaigns.leadAnswers(leadId) : api.campaigns.customerAnswers(customerId)))
   return (
     <ActionDialog title={`Form answers${name ? ` · ${name}` : ''}`} onClose={onClose} width={620}>
       {(q.data || []).map((s) => (

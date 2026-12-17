@@ -84,6 +84,8 @@ export const campaigns = {
   submissions: (query) => http.get('/campaigns/submissions', query),
   retrySubmission: (id) => http.post(p`/campaigns/submissions/${id}/retry`, {}),
   leadAnswers: (leadId) => http.get(p`/campaigns/leads/${leadId}/answers`),
+  /** Submissions linked to an existing customer (their mobile was already a customer) */
+  customerAnswers: (customerId) => http.get(p`/campaigns/customers/${customerId}/answers`),
   list: (query) => http.get('/campaigns', query),
   get: (id) => http.get(p`/campaigns/${id}`),
   leads: (id, query) => http.get(p`/campaigns/${id}/leads`, query),
