@@ -205,6 +205,15 @@ export function LiveAddProduct({ editId = null }) {
   const form = tpl.data?.form ?? null
   const ages = form?.entryAges ?? 'ADULT_CHILD'
   const has = (x) => x !== '' && x != null // 0 is a real value
+  // Which value the server refused, in words: "Variant Standard · entryAgeMin", "Travel details · Regions covered"…
+  const fieldName = (path = '') => {
+    const p = String(path).replace(/^data\./, '').split('.')
+    if (p[0] === 'variants' && p[1] != null) { const vn = variants.filter((v) => v.name.trim())[Number(p[1])]?.name; return [`Variant ${vn || Number(p[1]) + 1}`, ...p.slice(2)].join(' \u00b7 ') }
+    if (p[0] === 'details' && p[1]) return `${form?.label ?? 'Category'} details \u00b7 ${form?.fields?.find((f) => f.key === p[1])?.label ?? p[1]}`
+    if (p[0] === 'features' && p[1]) return ['Feature', feats.find((f) => f.key === p[1])?.name ?? (d._customFeatures || []).find((c) => c.key === p[1])?.name ?? p[1], ...p.slice(2)].join(' \u00b7 ')
+    if (p[0] === 'customFeatures' && p[1] != null) return ['Add-on', addOnsKept[Number(p[1])]?.name ?? Number(p[1]) + 1, ...p.slice(2)].join(' \u00b7 ')
+    return p.join(' \u00b7 ')
+  }
   const ep = editing.data
   useEffect(() => {
     if (!editId || loaded || !ep) return
@@ -801,6 +810,11 @@ export function LiveAddProduct({ editId = null }) {
                 <div key={k} className="flex justify-between text-[13px]"><span className="font-medium text-muted">{k}</span><span className="font-semibold text-ink">{v || '—'}</span></div>
               ))}
               <ErrorNote error={error} />
+              {error?.fields?.length > 0 && (
+                <ul className="flex flex-col gap-1 rounded-[14px] bg-[#fff7f7] px-3.5 py-2.5 text-[12px] font-medium text-[#b4323c]">
+                  {error.fields.map((x, n) => <li key={n}><span className="font-bold">{fieldName(x.field)}</span>{x.message ? ` \u2014 ${x.message}` : ''}</li>)}
+                </ul>
+              )}
             </Panel>
           )}
           {step > 0 && step !== 2 && <div className="flex justify-between">
