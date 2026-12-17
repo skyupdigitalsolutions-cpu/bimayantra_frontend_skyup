@@ -204,6 +204,7 @@ export function LiveAddProduct({ editId = null }) {
   const feats = tpl.data?.features ?? []
   const form = tpl.data?.form ?? null
   const ages = form?.entryAges ?? 'ADULT_CHILD'
+  const has = (x) => x !== '' && x != null // 0 is a real value
   const ep = editing.data
   useEffect(() => {
     if (!editId || loaded || !ep) return
@@ -217,7 +218,7 @@ export function LiveAddProduct({ editId = null }) {
     setFeatures(Object.fromEntries(Object.entries(x.features ?? {}).map(([k, f]) => [k, f && typeof f === 'object' ? f : { value: f }])))
     if (x.details) setDetails(detailsFromData(form, x.details))
     if (x.customFeatures?.length) setD((s) => ({ ...s, _customFeatures: x.customFeatures }))
-    const vs = (ep.variants ?? []).map((v) => ({ name: v.name ?? '', coverType: v.coverType ?? 'INDIVIDUAL', sumInsuredMin: v.sumInsuredMin ?? '', sumInsuredMax: v.sumInsuredMax ?? '' }))
+    const vs = (ep.variants ?? []).map((v) => ({ name: v.name ?? '', coverType: v.coverType ?? 'INDIVIDUAL', sumInsuredMin: v.sumInsuredMin ?? '', sumInsuredMax: v.sumInsuredMax ?? '', entryAgeMin: v.entryAgeMin ?? '', entryAgeMax: v.entryAgeMax ?? '' }))
     if (vs.length) setVariants(vs)
     setInitialVariants(JSON.stringify(vs))
     setLoaded(true)
@@ -243,6 +244,10 @@ export function LiveAddProduct({ editId = null }) {
       for (const f of detailsMissing) e[`details.${f.key}`] = `Enter ${String(f.label).toLowerCase()}.`
     }
     if (step === 4 && !variants.some((v) => v.name.trim())) e._ = 'Add at least one variant with a name.'
+    if (step === 4 && ages !== 'NONE') {
+      const bad = variants.find((v) => has(v.entryAgeMin) && has(v.entryAgeMax) && Number(v.entryAgeMin) > Number(v.entryAgeMax))
+      if (bad) e._ = `In ${bad.name || 'a variant'}, the entry age "to" must be at least the "from" age.`
+    }
     return e
   }
   const goNext = () => {
@@ -282,13 +287,13 @@ export function LiveAddProduct({ editId = null }) {
         .map(([k, f]) => [k, toFeatureValue(f, feats.find((x) => x.key === k)?.dataType)])),
       ...(addOnsKept.length ? { customFeatures: addOnsKept.map((c) => ({ key: c.key, name: c.name, origin: c.origin ?? 'AI_SUGGESTED', ...(c.dataType ? { dataType: c.dataType } : {}) })) } : {}),
     },
-    variants: variants.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), coverType: (form?.variantCoverTypes !== false && v.coverType) || undefined, ...(v.sumInsuredMin ? { sumInsuredMin: Number(v.sumInsuredMin) } : {}), ...(v.sumInsuredMax ? { sumInsuredMax: Number(v.sumInsuredMax) } : {}), ...(v.features ? { features: v.features } : {}) })),
+    variants: variants.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), coverType: (form?.variantCoverTypes !== false && v.coverType) || undefined, ...(v.sumInsuredMin ? { sumInsuredMin: Number(v.sumInsuredMin) } : {}), ...(v.sumInsuredMax ? { sumInsuredMax: Number(v.sumInsuredMax) } : {}), ...(ages !== 'NONE' && has(v.entryAgeMin) ? { entryAgeMin: Number(v.entryAgeMin) } : {}), ...(ages !== 'NONE' && has(v.entryAgeMax) ? { entryAgeMax: Number(v.entryAgeMax) } : {}), ...(v.features ? { features: v.features } : {}) })),
   })
   const publish = () => {
     if (!editId) return act(() => api.myProducts.create(body()), { invalidates: ['products'], quiet: true, success: 'Product published in your account.', onDone: (r) => navigate(`/products/${r.data.id}`) })
     const b = body()
     // Variants left as they were are not sent, so their own feature values carry over unchanged.
-    const sameVariants = initialVariants === JSON.stringify(variants.map((v) => ({ name: v.name ?? '', coverType: v.coverType ?? 'INDIVIDUAL', sumInsuredMin: v.sumInsuredMin ?? '', sumInsuredMax: v.sumInsuredMax ?? '' })))
+    const sameVariants = initialVariants === JSON.stringify(variants.map((v) => ({ name: v.name ?? '', coverType: v.coverType ?? 'INDIVIDUAL', sumInsuredMin: v.sumInsuredMin ?? '', sumInsuredMax: v.sumInsuredMax ?? '', entryAgeMin: v.entryAgeMin ?? '', entryAgeMax: v.entryAgeMax ?? '' })))
     return act(() => api.myProducts.update(editId, { version: ep.version, data: b.data, ...(sameVariants ? {} : { variants: b.variants }) }),
       { invalidates: ['products', 'product'], quiet: true, success: 'Product changes saved. Quotations from now on use the new values.', onDone: () => navigate(`/products/${editId}`) })
   }
@@ -638,7 +643,10 @@ export function LiveAddProduct({ editId = null }) {
                       <button type="button" className="flex size-8 items-center justify-center rounded-full bg-white text-ink hover:bg-line" onClick={() => setVariants(variants.map((y, j) => (j === i ? { ...y, _open: !expanded } : y)))}><Icon name="edit" size={14} /></button>
                       {variants.length > 1 && <button type="button" className="flex size-8 items-center justify-center rounded-full bg-white text-muted hover:text-[#b4323c]" onClick={() => setVariants(variants.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>}
                     </div>
-                    {!expanded && <p className="text-[12px] font-medium text-muted">{v.sumInsuredMin || v.sumInsuredMax ? `\u20b9${v.sumInsuredMin || '?'} \u2013 \u20b9${v.sumInsuredMax || '?'}` : 'Sum insured, ages and pricing to be added.'}</p>}
+                    {!expanded && <p className="text-[12px] font-medium text-muted">{[
+                      v.sumInsuredMin || v.sumInsuredMax ? `\u20b9${v.sumInsuredMin || '?'} \u2013 \u20b9${v.sumInsuredMax || '?'}` : null,
+                      ages !== 'NONE' && (has(v.entryAgeMin) || has(v.entryAgeMax)) ? `Age ${has(v.entryAgeMin) ? v.entryAgeMin : '?'} \u2013 ${has(v.entryAgeMax) ? v.entryAgeMax : '?'}` : null,
+                    ].filter(Boolean).join(' \u00b7 ') || 'Sum insured and ages to be added.'}</p>}
                     {expanded && (
                       <>
                         <div className="flex items-center gap-2">
@@ -652,19 +660,12 @@ export function LiveAddProduct({ editId = null }) {
                           ))}
                         </div>
                         <div className="flex gap-3">
-                          <Field label={`${L.sumInsured} from`} type="number" value={v.sumInsuredMin} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, sumInsuredMin: x } : y)))} />
-                          <Field label={`${L.sumInsured} up to`} type="number" value={v.sumInsuredMax} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, sumInsuredMax: x } : y)))} />
-                          <Field label="Entry age" value={v.entryAge ?? ''} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, entryAge: x } : y)))} placeholder="18 \u2013 65" />
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[13px] font-semibold text-ink">Pricing</span>
-                          {[['RATE_TABLE', 'Rate table (CSV)'], ['MANUAL_ENTRY', 'Typed from insurer portal']].map(([k, l]) => (
-                            <button key={k} type="button" onClick={() => setVariants(variants.map((y, j) => (j === i ? { ...y, pricingMode: k } : y)))}
-                              className={cx('flex h-[34px] shrink-0 items-center gap-1.5 rounded-[18px] border pr-3.5 text-[13px] font-semibold whitespace-nowrap',
-                                (v.pricingMode ?? d.pricingMode) === k ? 'border-blue bg-blue-50 pl-2.5 text-blue' : 'border-line bg-white pl-3.5 text-muted')}>
-                              {(v.pricingMode ?? d.pricingMode) === k && <Icon name="check" size={14} />}{l}
-                            </button>
-                          ))}
+                          <Field label={`${L.sumInsured} from`} type="number" inputClassName="border border-line bg-white" value={v.sumInsuredMin} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, sumInsuredMin: x } : y)))} />
+                          <Field label={`${L.sumInsured} up to`} type="number" inputClassName="border border-line bg-white" value={v.sumInsuredMax} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, sumInsuredMax: x } : y)))} />
+                          {ages !== 'NONE' && <>
+                            <Field label="Entry age from" type="number" min={0} inputClassName="border border-line bg-white" value={v.entryAgeMin ?? ''} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, entryAgeMin: x } : y)))} />
+                            <Field label="Entry age to" type="number" min={0} inputClassName="border border-line bg-white" value={v.entryAgeMax ?? ''} onChange={(x) => setVariants(variants.map((y, j) => (j === i ? { ...y, entryAgeMax: x } : y)))} />
+                          </>}
                         </div>
                       </>
                     )}

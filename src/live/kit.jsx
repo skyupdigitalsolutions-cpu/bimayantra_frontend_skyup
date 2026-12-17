@@ -11,7 +11,7 @@ import { titleCase, typeMobile } from '../api/format'
 export const inputCls = 'h-[50px] w-full rounded-[16px] bg-panel px-4 text-[14px] font-semibold text-ink outline-none placeholder:font-medium placeholder:text-faint focus:ring-2 focus:ring-blue/25'
 
 /** Label + control + error. type: text | number | date | select | textarea | checkbox | mobile (digits only, max 10) */
-export function Field({ label, type = 'text', value, onChange, options = [], error, hint, placeholder, className = '', ...rest }) {
+export function Field({ label, type = 'text', value, onChange, options = [], error, hint, placeholder, className = '', inputClassName = '', ...rest }) {
   const id = rest.id || label
   let control
   if (type === 'select') {
@@ -38,7 +38,7 @@ export function Field({ label, type = 'text', value, onChange, options = [], err
       </span>
     )
   } else {
-    control = <input id={id} type={type} value={value ?? ''} placeholder={placeholder} onChange={(e) => onChange(type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} className={cx(inputCls, error && 'ring-2 ring-[#b4323c]')} {...rest} />
+    control = <input id={id} type={type} value={value ?? ''} placeholder={placeholder} onChange={(e) => onChange(type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} className={cx(inputCls, inputClassName, error && 'ring-2 ring-[#b4323c]')} {...rest} />
   }
   const Wrap = type === 'select' || type === 'date' || type === 'time' ? 'div' : 'label'
   return (
